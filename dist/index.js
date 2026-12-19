@@ -1,6 +1,49 @@
 /******/ (() => { // webpackBootstrap
 /******/ 	var __webpack_modules__ = ({
 
+/***/ 1243:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+"use strict";
+
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.addedFiles = void 0;
+/// <reference path="./throng.d.ts" />
+// The legacy ESLint resolver does not follow ESM package exports.
+// eslint-disable-next-line import/no-unresolved
+const coordinates_1 = __nccwpck_require__(6897);
+const path_1 = __nccwpck_require__(1017);
+function addedFiles(diff) {
+    var _a;
+    const paths = new Set();
+    if (!diff.trim())
+        return paths;
+    if (!diff.startsWith('diff --git '))
+        throw new Error('Expected a Git patch');
+    for (const patch of diff.split(/^diff --git /m)) {
+        const hunk = patch.indexOf('\n@@ ');
+        if (hunk < 0)
+            continue;
+        const name = (_a = /^\+\+\+ (.+)$/m
+            .exec(patch.slice(0, hunk))) === null || _a === void 0 ? void 0 : _a[1].replace(/\t$/, '');
+        if (name === '/dev/null')
+            continue;
+        if (!(name === null || name === void 0 ? void 0 : name.startsWith('b/')))
+            throw new Error('Expected an unquoted b/ path in the Git patch');
+        for (const row of (0, coordinates_1.patchCoordinates)(patch)) {
+            if (row.type === 'added') {
+                paths.add((0, path_1.resolve)(name.slice(2)));
+                break;
+            }
+        }
+    }
+    return paths;
+}
+exports.addedFiles = addedFiles;
+
+
+/***/ }),
+
 /***/ 3109:
 /***/ (function(__unused_webpack_module, exports, __nccwpck_require__) {
 
@@ -44,8 +87,11 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 Object.defineProperty(exports, "__esModule", ({ value: true }));
 exports.checkExistence = void 0;
 const core = __importStar(__nccwpck_require__(2186));
+const path_1 = __nccwpck_require__(1017);
+const promises_1 = __nccwpck_require__(3292);
+const added_1 = __nccwpck_require__(1243);
 const glob_1 = __importDefault(__nccwpck_require__(1957));
-function checkExistence(pattern) {
+function checkExistence(pattern, added) {
     return __awaiter(this, void 0, void 0, function* () {
         const globOptions = {
             follow: !((core.getInput('follow_symlinks') || 'true').toUpperCase() === 'FALSE'),
@@ -57,7 +103,9 @@ function checkExistence(pattern) {
                     reject(err);
                 }
                 else {
-                    resolve(files.length > 0);
+                    resolve(added
+                        ? files.some(file => added.has((0, path_1.resolve)(file)))
+                        : files.length > 0);
                 }
             });
         });
@@ -79,19 +127,24 @@ function run() {
                 .split(',')
                 .map((item) => item.trim());
             const missingFiles = [];
+            const diff = core.getInput('added_in_diff');
+            const added = diff ? (0, added_1.addedFiles)(yield (0, promises_1.readFile)(diff, 'utf8')) : undefined;
+            const problem = added
+                ? 'No existing file with added lines for'
+                : "These files don't exist";
             // Check in parallel
             yield Promise.all(fileList.map((file) => __awaiter(this, void 0, void 0, function* () {
-                const isPresent = yield checkExistence(file);
+                const isPresent = yield checkExistence(file, added);
                 if (!isPresent) {
                     missingFiles.push(file);
                 }
             })));
             if (missingFiles.length > 0) {
                 if (failure) {
-                    core.setFailed(`These files don't exist: ${missingFiles.join(', ')}`);
+                    core.setFailed(`${problem}: ${missingFiles.join(', ')}`);
                 }
                 else if (verbose) {
-                    core.info(`These files don't exist: ${missingFiles.join(', ')}`);
+                    core.info(`${problem}: ${missingFiles.join(', ')}`);
                 }
                 core.setOutput('files_exists', 'false');
             }
@@ -6232,6 +6285,14 @@ module.exports = require("fs");
 
 /***/ }),
 
+/***/ 3292:
+/***/ ((module) => {
+
+"use strict";
+module.exports = require("fs/promises");
+
+/***/ }),
+
 /***/ 3685:
 /***/ ((module) => {
 
@@ -6286,6 +6347,61 @@ module.exports = require("tls");
 "use strict";
 module.exports = require("util");
 
+/***/ }),
+
+/***/ 6897:
+/***/ ((__unused_webpack___webpack_module__, __webpack_exports__, __nccwpck_require__) => {
+
+"use strict";
+__nccwpck_require__.r(__webpack_exports__);
+/* harmony export */ __nccwpck_require__.d(__webpack_exports__, {
+/* harmony export */   "patchCoordinates": () => (/* binding */ patchCoordinates)
+/* harmony export */ });
+/**
+ * Iterate actual rows of a single-file unified patch, including partial host API hunks.
+ * The iterator does not assert completeness or validate the patch against a commit.
+ */
+function* patchCoordinates(patch) {
+  if (typeof patch !== 'string') throw new TypeError('expected a file patch')
+  let left = 0, right = 0, oldLine = 0, newLine = 0
+  let cursor = 0
+  while (cursor < patch.length) {
+    const end = patch.indexOf('\n', cursor)
+    const row = patch.slice(cursor, end === -1 ? patch.length : end).replace(/\r$/, '')
+    cursor = end === -1 ? patch.length : end + 1
+    if (row.startsWith('@@')) {
+      left = right = 0
+      const h = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(row)
+      if (!h) continue
+      oldLine = Number(h[1])
+      newLine = Number(h[3])
+      left = Number(h[2] ?? 1)
+      right = Number(h[4] ?? 1)
+      if ((left && !oldLine) || (right && !newLine) ||
+          !Number.isSafeInteger(oldLine + left) || !Number.isSafeInteger(newLine + right)) {
+        left = right = 0
+      }
+      continue
+    }
+    if ((!left && !right) || row.startsWith('\\')) continue
+    if (row.startsWith('+') && right) {
+      right--
+      yield { type: 'added', oldLine: null, newLine: newLine++ }
+    } else if (row.startsWith('-') && left) {
+      left--
+      yield { type: 'removed', oldLine: oldLine++, newLine: null }
+    } else if ((row.startsWith(' ') || row === '') && left && right) {
+      // diff.suppressBlankEmpty drops the prefix on empty context lines.
+      left--
+      right--
+      yield { type: 'context', oldLine: oldLine++, newLine: newLine++ }
+    } else {
+      left = right = 0
+    }
+  }
+}
+
+
 /***/ })
 
 /******/ 	});
@@ -6321,6 +6437,34 @@ module.exports = require("util");
 /******/ 	}
 /******/ 	
 /************************************************************************/
+/******/ 	/* webpack/runtime/define property getters */
+/******/ 	(() => {
+/******/ 		// define getter functions for harmony exports
+/******/ 		__nccwpck_require__.d = (exports, definition) => {
+/******/ 			for(var key in definition) {
+/******/ 				if(__nccwpck_require__.o(definition, key) && !__nccwpck_require__.o(exports, key)) {
+/******/ 					Object.defineProperty(exports, key, { enumerable: true, get: definition[key] });
+/******/ 				}
+/******/ 			}
+/******/ 		};
+/******/ 	})();
+/******/ 	
+/******/ 	/* webpack/runtime/hasOwnProperty shorthand */
+/******/ 	(() => {
+/******/ 		__nccwpck_require__.o = (obj, prop) => (Object.prototype.hasOwnProperty.call(obj, prop))
+/******/ 	})();
+/******/ 	
+/******/ 	/* webpack/runtime/make namespace object */
+/******/ 	(() => {
+/******/ 		// define __esModule on exports
+/******/ 		__nccwpck_require__.r = (exports) => {
+/******/ 			if(typeof Symbol !== 'undefined' && Symbol.toStringTag) {
+/******/ 				Object.defineProperty(exports, Symbol.toStringTag, { value: 'Module' });
+/******/ 			}
+/******/ 			Object.defineProperty(exports, '__esModule', { value: true });
+/******/ 		};
+/******/ 	})();
+/******/ 	
 /******/ 	/* webpack/runtime/compat */
 /******/ 	
 /******/ 	if (typeof __nccwpck_require__ !== 'undefined') __nccwpck_require__.ab = __dirname + "/";

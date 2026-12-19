@@ -8,6 +8,9 @@ inputs:
   files:
     description: 'Comma separated string with paths to files and directories to check for existence.'
     required: true
+  added_in_diff:
+    description: 'Path to a local Git patch. Each pattern must match an existing file with added lines.'
+    required: false
   ignore_case:
     description: 'Ignore if a file has upper or lower cases.'
     default: false

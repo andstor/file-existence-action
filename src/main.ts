@@ -1,7 +1,13 @@
 import * as core from '@actions/core'
+import {resolve as fullPath} from 'path'
+import {readFile} from 'fs/promises'
+import {addedFiles} from './added'
 import glob from 'glob'
 
-export async function checkExistence(pattern: string): Promise<boolean> {
+export async function checkExistence(
+  pattern: string,
+  added?: Set<string>
+): Promise<boolean> {
   const globOptions = {
     follow: !(
       (core.getInput('follow_symlinks') || 'true').toUpperCase() === 'FALSE'
@@ -13,7 +19,11 @@ export async function checkExistence(pattern: string): Promise<boolean> {
       if (err) {
         reject(err)
       } else {
-        resolve(files.length > 0)
+        resolve(
+          added
+            ? files.some(file => added.has(fullPath(file)))
+            : files.length > 0
+        )
       }
     })
   })
@@ -39,10 +49,16 @@ async function run(): Promise<void> {
       .map((item: string) => item.trim())
     const missingFiles: string[] = []
 
+    const diff = core.getInput('added_in_diff')
+    const added = diff ? addedFiles(await readFile(diff, 'utf8')) : undefined
+    const problem = added
+      ? 'No existing file with added lines for'
+      : "These files don't exist"
+
     // Check in parallel
     await Promise.all(
       fileList.map(async (file: string) => {
-        const isPresent = await checkExistence(file)
+        const isPresent = await checkExistence(file, added)
         if (!isPresent) {
           missingFiles.push(file)
         }
@@ -51,9 +67,9 @@ async function run(): Promise<void> {
 
     if (missingFiles.length > 0) {
       if (failure) {
-        core.setFailed(`These files don't exist: ${missingFiles.join(', ')}`)
+        core.setFailed(`${problem}: ${missingFiles.join(', ')}`)
       } else if (verbose) {
-        core.info(`These files don't exist: ${missingFiles.join(', ')}`)
+        core.info(`${problem}: ${missingFiles.join(', ')}`)
       }
       core.setOutput('files_exists', 'false')
     } else {

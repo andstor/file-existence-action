@@ -27,10 +27,21 @@ The following input variables options can/must be configured:
 |`ignore_case`|Optional|Ignore if a file name has upper or lower cases.|`true`|
 |`follow_symbolic_links`|Optional|Indicates whether to follow symbolic links.|`true`|
 |`fail`|Optional|Makes the Action fail on missing files.|`false`|
+|`added_in_diff`|Optional|Path to a local Git patch. Each pattern must match an existing file with added lines.||
 |`verbose`|Optional|Displays file existence messages.|`false`|
 
 ## Outputs
 - `files_exists`: Outputs `true` if the file(s) exists, otherwise `false`.
+
+## Require edits to an existing file
+
+To require a changelog entry, create a patch in the checkout root with
+`git -c core.quotePath=false diff --no-color --default-prefix --output=changes.patch BASE...HEAD`
+using a locally available base revision. Set `files: CHANGELOG.md`, `added_in_diff: changes.patch`
+and `fail: true`. Only files with added or replaced lines qualify. Deletions, binary
+changes and pure renames do not. Use unquoted paths and run from the checkout
+root. The action checks the local glob results against the patch and never opens
+paths supplied by the patch.
 
 ## Example
 
